@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
-<title>物理实验场 · 12 个可交互物理实验</title>
-<meta name="description" content="12 个可交互物理实验：沙盒、弹弓、牛顿摆、软绳、单摆、多米诺、风力、爆炸、齿轮、斜坡、失重、慢动作。">
+<title>物理实验场 · 13 个可交互物理实验</title>
+<meta name="description" content="13 个可交互物理实验：沙盒、弹弓、牛顿摆、软绳、单摆、双摆、多米诺、风力、爆炸、齿轮、斜坡、失重、慢动作。">
 <meta name="theme-color" content="#080b0e">
 <meta property="og:type" content="website">
-<meta property="og:title" content="物理实验场 · 12 个可交互物理实验">
-<meta property="og:description" content="12 个可交互物理实验：沙盒、弹弓、牛顿摆、软绳、单摆、多米诺、风力、爆炸、齿轮、斜坡、失重、慢动作。">
+<meta property="og:title" content="物理实验场 · 13 个可交互物理实验">
+<meta property="og:description" content="13 个可交互物理实验：沙盒、弹弓、牛顿摆、软绳、单摆、双摆、多米诺、风力、爆炸、齿轮、斜坡、失重、慢动作。">
 <meta property="og:url" content="https://wtsswt.github.io/physics-playground/">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23d9ff63'/%3E%3Cpath d='M9 23 16 8l7 15' fill='none' stroke='%23080b0e' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='16' cy='18' r='2.4' fill='%23080b0e'/%3E%3C/svg%3E">
 <style>
@@ -621,7 +621,7 @@
         <a class="btn line" href="https://github.com/wtsswt/physics-playground" target="_blank" rel="noopener">源码 <span class="arw">↗</span></a>
       </div>
       <div class="hero-stats">
-        <div><strong>12</strong><span>个实验</span></div>
+        <div><strong>13</strong><span>个实验</span></div>
         <div><strong>60</strong><span>FPS</span></div>
         <div><strong>0</strong><span>外部资源</span></div>
       </div>
@@ -646,7 +646,7 @@
 
   <section class="lab wrap" id="lab">
     <aside class="index">
-      <div class="index-head"><p>实验目录</p><span>01—12</span></div>
+      <div class="index-head"><p>实验目录</p><span>01—13</span></div>
       <div class="exp-list" id="expList" role="group" aria-label="选择实验"></div>
     </aside>
 
@@ -920,7 +920,7 @@
     els.stageNo.textContent = e.no;
     els.stageName.textContent = e.name;
     els.hintText.textContent = e.hint;
-    els.hudExp.textContent = e.no + ' / 12';
+    els.hudExp.textContent = e.no + ' / 13';
     els.briefDesc.textContent = e.desc;
   }
 
@@ -1933,6 +1933,7 @@
     S.power = 1;
     S.shots = 0;
     S.held = false;
+    S.pullTarget = null;
     S.autoSeq = 0;
     const r = clamp(W * 0.024, 10, 15);
     S.ball = addBall(S, S.anchor.x, S.anchor.y + 7, r, {
@@ -1966,31 +1967,50 @@
     Body.setAngularVelocity(S.ball, 0);
     S.ball.isSleeping = false;
     S.held = false;
+    S.pullTarget = null;
   }
 
   function holdSling(S, p) {
     if (!S.ball) return;
     const dx = p.x - S.anchor.x;
     const dy = p.y - S.anchor.y;
-    const d = Math.hypot(dx, dy);
+    const d = Math.max(0.0001, Math.hypot(dx, dy));
     const k = d > S.maxPull ? S.maxPull / d : 1;
-    Body.setStatic(S.ball, false);
-    Body.setPosition(S.ball, { x: S.anchor.x + dx * k, y: S.anchor.y + dy * k });
-    Body.setVelocity(S.ball, { x: 0, y: 0 });
+    const r = S.ball.circleRadius || 10;
+    S.pullTarget = {
+      x: clamp(S.anchor.x + dx * k, r + 4, W - r - 4),
+      y: clamp(S.anchor.y + dy * k, r + 4, S.ground - r - 2)
+    };
+    if (!S.ball.isStatic) Body.setStatic(S.ball, true);
     S.held = true;
+  }
+
+  function slingUpdate(S) {
+    if (!S.held || !S.ball || !S.pullTarget) return;
+    const b = S.ball;
+    const t = S.pullTarget;
+    Body.setPosition(b, {
+      x: b.position.x + (t.x - b.position.x) * 0.62,
+      y: b.position.y + (t.y - b.position.y) * 0.62
+    });
+    Body.setVelocity(b, { x: 0, y: 0 });
+    Body.setAngularVelocity(b, 0);
   }
 
   function launchSling(S) {
     if (!S.held || !S.ball) return;
-    const pull = dist(S.ball.position, S.anchor);
     S.held = false;
+    const target = S.pullTarget || { x: S.ball.position.x, y: S.ball.position.y };
+    S.pullTarget = null;
+    const pull = dist(target, S.anchor);
     if (pull < 7) {
       resetSlingBall(S);
       return;
     }
-    const dir = norm(S.anchor.x - S.ball.position.x, S.anchor.y - S.ball.position.y);
+    const dir = norm(S.anchor.x - target.x, S.anchor.y - target.y);
     const speed = (8 + pull * 0.24) * S.power;
     Body.setStatic(S.ball, false);
+    Body.setPosition(S.ball, target);
     Body.setVelocity(S.ball, { x: dir.x * speed, y: dir.y * speed });
     Body.setAngularVelocity(S.ball, rand(-0.25, 0.25));
     S.shots++;
@@ -2002,7 +2022,11 @@
   function autoSling(S) {
     if (S.held || !S.ball) return;
     resetSlingBall(S);
-    Body.setPosition(S.ball, { x: S.anchor.x - S.maxPull * 0.95, y: S.anchor.y + S.maxPull * 0.03 });
+    S.pullTarget = {
+      x: S.anchor.x - S.maxPull * 0.95,
+      y: S.anchor.y + S.maxPull * 0.03
+    };
+    Body.setPosition(S.ball, S.pullTarget);
     Body.setVelocity(S.ball, { x: 0, y: 0 });
     S.held = true;
     const seq = ++S.autoSeq;
@@ -2015,6 +2039,7 @@
     S.autoSeq++;
     if (dist(p, S.ball.position) < S.ball.circleRadius + 24) {
       holdSling(S, p);
+      Body.setPosition(S.ball, S.pullTarget);
     }
   }
 
@@ -2510,7 +2535,294 @@
   }
 
   /* ------------------------------------------------------------------ */
-  /* 06 — Dominoes                                                       */
+  /* 06 — Double pendulum                                                */
+  /* ------------------------------------------------------------------ */
+
+  function buildDouble(S) {
+    const top = 16;
+    S.anchor = { x: W * 0.5, y: (S.ground + top) * 0.5 };
+    S.maxLen = Math.max(120, Math.min(W * 0.46, (S.ground - top) * 0.5 - 12));
+    S.ratio = 1;
+    S.grav = 2400;
+    S.m1 = 1;
+    S.m2 = 1;
+    S.r1 = clamp(W * 0.02, 9, 14);
+    S.r2 = S.r1 * 0.86;
+    S.damp = 0;
+    S.drag = 0;
+    S.dragW = 0;
+    S.dragPrev = null;
+    S.acc = 0;
+    S.h = 1 / 240;
+    S.trail1 = [];
+    S.trail2 = [];
+    layoutDouble(S);
+    S.st = [2.15, 0, 1.35, 0];
+  }
+
+  function layoutDouble(S) {
+    S.l1 = S.maxLen / (1 + S.ratio);
+    S.l2 = S.l1 * S.ratio;
+    S.trail1 = [];
+    S.trail2 = [];
+    S.acc = 0;
+  }
+
+  function doublePos(S) {
+    const t1 = S.st[0], t2 = S.st[2];
+    const p1 = { x: S.anchor.x + Math.sin(t1) * S.l1, y: S.anchor.y + Math.cos(t1) * S.l1 };
+    const p2 = { x: p1.x + Math.sin(t2) * S.l2, y: p1.y + Math.cos(t2) * S.l2 };
+    return [p1, p2];
+  }
+
+  /* θ 自竖直向下量，向左为正；下式为等截面双摆的拉格朗日方程 */
+  function doubleAccel(S, t1, w1, t2, w2) {
+    const m1 = S.m1, m2 = S.m2, l1 = S.l1, l2 = S.l2, g = S.grav;
+    const d = t1 - t2, sd = Math.sin(d), cd = Math.cos(d);
+    const den = 2 * m1 + m2 - m2 * Math.cos(2 * d);
+    const a1 = (-g * (2 * m1 + m2) * Math.sin(t1)
+      - m2 * g * Math.sin(t1 - 2 * t2)
+      - 2 * sd * m2 * (w2 * w2 * l2 + w1 * w1 * l1 * cd)) / (l1 * den);
+    const a2 = (2 * sd * (w1 * w1 * l1 * (m1 + m2)
+      + g * (m1 + m2) * Math.cos(t1)
+      + w2 * w2 * l2 * m2 * cd)) / (l2 * den);
+    const c = S.damp;
+    return [w1, a1 - c * w1, w2, a2 - c * w2];
+  }
+
+  function doubleStep(S, h) {
+    const s = S.st;
+    const k1 = doubleAccel(S, s[0], s[1], s[2], s[3]);
+    const b = [s[0] + k1[0] * h * 0.5, s[1] + k1[1] * h * 0.5, s[2] + k1[2] * h * 0.5, s[3] + k1[3] * h * 0.5];
+    const k2 = doubleAccel(S, b[0], b[1], b[2], b[3]);
+    const c = [s[0] + k2[0] * h * 0.5, s[1] + k2[1] * h * 0.5, s[2] + k2[2] * h * 0.5, s[3] + k2[3] * h * 0.5];
+    const k3 = doubleAccel(S, c[0], c[1], c[2], c[3]);
+    const e = [s[0] + k3[0] * h, s[1] + k3[1] * h, s[2] + k3[2] * h, s[3] + k3[3] * h];
+    const k4 = doubleAccel(S, e[0], e[1], e[2], e[3]);
+    for (let i = 0; i < 4; i++) {
+      s[i] += (h / 6) * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]);
+    }
+  }
+
+  function doubleEnergy(S) {
+    const t1 = S.st[0], w1 = S.st[1], t2 = S.st[2], w2 = S.st[3];
+    const m1 = S.m1, m2 = S.m2, l1 = S.l1, l2 = S.l2, g = S.grav;
+    const T = 0.5 * m1 * l1 * l1 * w1 * w1
+      + 0.5 * m2 * (l1 * l1 * w1 * w1 + l2 * l2 * w2 * w2 + 2 * l1 * l2 * w1 * w2 * Math.cos(t1 - t2));
+    const V = -(m1 + m2) * g * l1 * Math.cos(t1) - m2 * g * l2 * Math.cos(t2);
+    return { T: T, V: V, E: T + V };
+  }
+
+  function doubleUpdate(S, dt) {
+    if (!S.drag) {
+      S.acc += Math.min(0.05, dt / 1000);
+      let n = 0;
+      while (S.acc >= S.h && n < 16) {
+        doubleStep(S, S.h);
+        S.acc -= S.h;
+        n++;
+      }
+    } else {
+      S.acc = 0;
+    }
+    const q = doublePos(S);
+    S.trail1.push({ x: q[0].x, y: q[0].y });
+    S.trail2.push({ x: q[1].x, y: q[1].y });
+    if (S.trail1.length > 340) {
+      S.trail1.shift();
+      S.trail2.shift();
+    }
+  }
+
+  function doubleDown(S, p) {
+    const q = doublePos(S);
+    if (dist(p, q[1]) < S.r2 + 20) S.drag = 2;
+    else if (dist(p, q[0]) < S.r1 + 20) S.drag = 1;
+    else return;
+    S.dragPrev = null;
+    S.dragW = 0;
+  }
+
+  function doubleTrack(S, idx, a, now) {
+    if (S.dragPrev && S.dragPrev.idx === idx && now - S.dragPrev.t > 4) {
+      const w = shortAngle(S.dragPrev.a, a) / ((now - S.dragPrev.t) / 1000);
+      S.dragW = clamp(w, -16, 16);
+    }
+    S.dragPrev = { idx: idx, a: a, t: now };
+  }
+
+  function doubleMove(S, p) {
+    if (!S.drag) return;
+    const now = performance.now();
+    if (S.drag === 1) {
+      const a = Math.atan2(p.x - S.anchor.x, p.y - S.anchor.y);
+      doubleTrack(S, 1, a, now);
+      S.st[0] = a;
+      S.st[1] = 0;
+    } else {
+      const q = doublePos(S);
+      const a = Math.atan2(p.x - q[0].x, p.y - q[0].y);
+      doubleTrack(S, 3, a, now);
+      S.st[2] = a;
+      S.st[3] = 0;
+    }
+  }
+
+  function doubleUp(S) {
+    if (!S.drag) return;
+    const idx = S.drag === 1 ? 1 : 3;
+    S.st[idx] = S.dragW;
+    S.drag = 0;
+    S.dragPrev = null;
+    S.acc = 0;
+    S.trail1 = [];
+    S.trail2 = [];
+  }
+
+  function kickDouble(S) {
+    S.drag = 0;
+    S.acc = 0;
+    S.st[1] = (S.st[0] >= 0 ? 1 : -1) * 1.85;
+    S.trail1 = [];
+    S.trail2 = [];
+  }
+
+  function drawTrail(list, rgb) {
+    const n = list.length;
+    if (n < 2) return;
+    const bands = 10;
+    ctx.lineWidth = 1.3;
+    for (let b = 0; b < bands; b++) {
+      const i0 = Math.floor((b * (n - 1)) / bands);
+      const i1 = Math.floor(((b + 1) * (n - 1)) / bands);
+      if (i1 <= i0) continue;
+      const k = (b + 1) / bands;
+      ctx.strokeStyle = 'rgba(' + rgb + ',' + (0.03 + 0.52 * k * k).toFixed(3) + ')';
+      ctx.beginPath();
+      for (let i = i0; i <= i1; i++) {
+        if (i === i0) ctx.moveTo(list[i].x, list[i].y);
+        else ctx.lineTo(list[i].x, list[i].y);
+      }
+      ctx.stroke();
+    }
+  }
+
+  function drawDbob(x, y, r, fill, edge) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.shadowColor = 'rgba(0,0,0,.45)';
+    ctx.shadowBlur = 12;
+    ctx.shadowOffsetY = 6;
+    const g = ctx.createRadialGradient(-r * 0.34, -r * 0.4, r * 0.06, 0, 0, r * 1.12);
+    g.addColorStop(0, mix(fill, '#ffffff', 0.66));
+    g.addColorStop(0.3, fill);
+    g.addColorStop(1, mix(fill, '#000000', 0.56));
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, TAU);
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.shadowColor = 'transparent';
+    ctx.lineWidth = 1.1;
+    ctx.strokeStyle = edge;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(-r * 0.18, -r * 0.22, r * 0.62, Math.PI * 1.04, Math.PI * 1.6);
+    ctx.strokeStyle = 'rgba(255,255,255,.3)';
+    ctx.lineWidth = Math.max(1, r * 0.08);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawDoubleBg(S) {
+    drawFloor(S);
+    const a = S.anchor;
+
+    ctx.save();
+    ctx.setLineDash([4, 7]);
+    ctx.strokeStyle = 'rgba(241,238,228,.13)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y + 14);
+    ctx.lineTo(a.x, a.y + S.maxLen + 14);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.strokeStyle = 'rgba(241,238,228,.1)';
+    ctx.beginPath();
+    ctx.arc(a.x, a.y, S.l1 + S.l2, 0, TAU);
+    ctx.stroke();
+    ctx.restore();
+
+    drawTrail(S.trail1, '255,145,104');
+    drawTrail(S.trail2, '217,255,99');
+
+    const q = doublePos(S);
+    ctx.save();
+    ctx.strokeStyle = 'rgba(241,238,228,.5)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(q[0].x, q[0].y);
+    ctx.lineTo(q[1].x, q[1].y);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(241,238,228,.14)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(q[0].x, q[0].y);
+    ctx.lineTo(q[1].x, q[1].y);
+    ctx.stroke();
+    ctx.restore();
+
+    drawAnchor(S, a.x, a.y, 'rgba(241,238,228,.72)');
+    drawDbob(q[0].x, q[0].y, S.r1, '#ff9168', '#7d3b25');
+    drawDbob(q[1].x, q[1].y, S.r2, '#d9ff63', '#5b6b1b');
+  }
+
+  function drawDoubleFg(S) {
+    const a = S.anchor;
+    const t1 = S.st[0];
+    const r = Math.min(54, S.l1 * 0.42);
+    if (Math.abs(t1) > 0.06) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255,145,104,.5)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(a.x, a.y, r, Math.PI / 2, Math.PI / 2 - t1, t1 > 0);
+      ctx.stroke();
+      ctx.restore();
+      drawMono('θ1 ' + fmt((t1 * 180) / Math.PI, 0) + '°', a.x + Math.sin(t1 / 2) * (r + 14), a.y + Math.cos(t1 / 2) * (r + 14), 'rgba(255,145,104,.62)', 8, 'center');
+    }
+
+    const q = doublePos(S);
+    const t2 = S.st[2];
+    const r2 = Math.min(40, S.l2 * 0.4);
+    if (Math.abs(t2) > 0.06) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(217,255,99,.42)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(q[0].x, q[0].y, r2, Math.PI / 2, Math.PI / 2 - t2, t2 > 0);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  function doubleReadout(S) {
+    const deg = (v) => {
+      let d = ((v * 180) / Math.PI) % 360;
+      if (d > 180) d -= 360;
+      if (d < -180) d += 360;
+      return fmt(d, 0) + '°';
+    };
+    return [
+      { k: 'θ1', v: deg(S.st[0]), hot: true },
+      { k: 'θ2', v: deg(S.st[2]) },
+      { k: 'ω2', v: fmt(S.st[3], 2) + ' rad/s' }
+    ];
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 07 — Dominoes                                                       */
   /* ------------------------------------------------------------------ */
 
   function buildDominoes(S) {
@@ -2657,7 +2969,7 @@
   }
 
   /* ------------------------------------------------------------------ */
-  /* 07 — Wind field                                                     */
+  /* 08 — Wind field                                                     */
   /* ------------------------------------------------------------------ */
 
   function addPaper(S, x, y) {
@@ -2800,7 +3112,7 @@
   }
 
   /* ------------------------------------------------------------------ */
-  /* 08 — Explosion                                                      */
+  /* 09 — Explosion                                                      */
   /* ------------------------------------------------------------------ */
 
   function buildExplosion(S) {
@@ -2902,23 +3214,24 @@
 
   
   /* ------------------------------------------------------------------ */
-  /* 09 — Gears                                                          */
+  /* 10 — Gears                                                          */
   /* ------------------------------------------------------------------ */
 
   function buildGears(S) {
     S.ground = H - clamp(H * 0.09, 34, 56);
-    const widthM = (W - 52) / 62.8;
-    const heightM = (S.ground - 86) / 50.7;
-    const m = clamp(Math.min(widthM, heightM), 2.6, 6.4);
+    const widthM = (W - 44) / 64;
+    const heightM = (S.ground - 84) / 52;
+    const m = clamp(Math.min(widthM, heightM), 2.4, 9.5);
     S.module = m;
-    S.toothH = m * 1.35;
+    S.toothH = m * 1.9;
+    S.rootH = m * 2.4;
     S.dir = 1;
     S.speed = 0.45;
     S.auto = true;
     S.dragging = null;
     const rA = 18 * m, rB = 12 * m, rC = 9 * m;
     const dAB = rA + rB, dBC = rB + rC;
-    const cx = W / 2;
+    const cx = W / 2 + m * 3;
     const cy = S.ground - 26 - (rA + S.toothH);
     const phaseB = Math.PI + Math.PI / 12;
     const phaseC = Math.PI / 2;
@@ -3012,22 +3325,25 @@
     S.gears.forEach((g) => { g.angle += g.omega * sec; });
   }
 
-  function gearOutline(g, toothH) {
+  function gearOutline(g, ha, hf) {
     const step = TAU / g.teeth;
-    const outer = g.r + toothH;
-    const root = g.r - toothH * 0.86;
+    const ra = g.r + ha;
+    const rr = g.r - hf;
+    const halfRoot = step * 0.305;
+    const halfTip = step * 0.17;
     ctx.beginPath();
     for (let i = 0; i < g.teeth; i++) {
       const base = g.angle + i * step;
-      const a0 = base - step * 0.5;
-      const a1 = base - step * 0.22;
-      const a2 = base + step * 0.22;
-      const a3 = base + step * 0.5;
-      if (i === 0) ctx.moveTo(Math.cos(a0) * root, Math.sin(a0) * root);
-      else ctx.lineTo(Math.cos(a0) * root, Math.sin(a0) * root);
-      ctx.lineTo(Math.cos(a1) * outer, Math.sin(a1) * outer);
-      ctx.lineTo(Math.cos(a2) * outer, Math.sin(a2) * outer);
-      ctx.lineTo(Math.cos(a3) * root, Math.sin(a3) * root);
+      const a0 = base - halfRoot;
+      const a1 = base - halfTip;
+      const a2 = base + halfTip;
+      const a3 = base + halfRoot;
+      if (i === 0) ctx.moveTo(Math.cos(a0) * rr, Math.sin(a0) * rr);
+      else ctx.lineTo(Math.cos(a0) * rr, Math.sin(a0) * rr);
+      ctx.lineTo(Math.cos(a1) * ra, Math.sin(a1) * ra);
+      ctx.arc(0, 0, ra, a1, a2);
+      ctx.lineTo(Math.cos(a3) * rr, Math.sin(a3) * rr);
+      ctx.arc(0, 0, rr, a3, a0 + step);
     }
     ctx.closePath();
   }
@@ -3039,7 +3355,7 @@
     ctx.shadowColor = 'rgba(0,0,0,.55)';
     ctx.shadowBlur = 22;
     ctx.shadowOffsetY = 12;
-    gearOutline(g, S.toothH);
+    gearOutline(g, S.toothH, S.rootH);
     const grad = ctx.createLinearGradient(-outer, -outer, outer, outer);
     grad.addColorStop(0, mix(g.color, '#ffffff', 0.48));
     grad.addColorStop(0.42, g.color);
@@ -3053,7 +3369,7 @@
     ctx.stroke();
 
     ctx.beginPath();
-    ctx.arc(0, 0, g.r * 0.76, 0, TAU);
+    ctx.arc(0, 0, g.r * 0.7, 0, TAU);
     ctx.strokeStyle = 'rgba(255,255,255,.18)';
     ctx.lineWidth = 1;
     ctx.stroke();
@@ -3166,7 +3482,7 @@
   }
 
   /* ------------------------------------------------------------------ */
-  /* 10 — Ramp race                                                      */
+  /* 11 — Ramp race                                                      */
   /* ------------------------------------------------------------------ */
 
   function makeRamp(S, x1, y1, x2, y2, thickness) {
@@ -3321,7 +3637,7 @@
   }
 
   /* ------------------------------------------------------------------ */
-  /* 11 — Zero gravity                                                   */
+  /* 12 — Zero gravity                                                   */
   /* ------------------------------------------------------------------ */
 
   function buildZeroG(S) {
@@ -3447,7 +3763,7 @@
   }
 
   /* ------------------------------------------------------------------ */
-  /* 12 — Slow motion                                                    */
+  /* 13 — Slow motion                                                    */
   /* ------------------------------------------------------------------ */
 
   function buildSlowmo(S) {
@@ -3606,6 +3922,7 @@
       desc: '拉动皮筋发射小球，击倒砖塔。',
       hint: '向左拉球，松手发射',
       build: buildSlingshot, drawBg: drawSlingshotBg, drawFg: drawSlingshotFg,
+      update: slingUpdate,
       onDown: slingDown, onMove: slingMove, onUp: slingUp, readout: slingReadout,
       controls: [
         { type: 'button', label: '自动发射', style: 'primary', onClick: (S) => autoSling(S) },
@@ -3652,7 +3969,27 @@
       ]
     },
     {
-      id: 'domino', no: '06', name: '多米诺', gravity: 1,
+      id: 'double', no: '06', name: '双摆', gravity: 1,
+      desc: '上摆驱动下摆，两个周期叠加后轨迹不再重复。',
+      hint: '拖动摆锤，松手释放',
+      build: buildDouble, drawBg: drawDoubleBg, drawFg: drawDoubleFg,
+      update: doubleUpdate, onDown: doubleDown, onMove: doubleMove, onUp: doubleUp,
+      readout: doubleReadout,
+      controls: [
+        {
+          type: 'range', label: '摆长比', min: 0.5, max: 1.5, step: 0.05,
+          get: (S) => S.ratio, set: (v, S) => { S.ratio = v; layoutDouble(S); }, format: (v) => fmt(v, 2)
+        },
+        {
+          type: 'toggle', label: '阻尼',
+          get: (S) => S.damp > 0, set: (v, S) => { S.damp = v ? 0.22 : 0; }
+        },
+        { type: 'button', label: '推一下', style: 'primary', onClick: (S) => kickDouble(S) },
+        { type: 'button', label: '重置', style: 'ghost', onClick: () => resetScene() }
+      ]
+    },
+    {
+      id: 'domino', no: '07', name: '多米诺', gravity: 1,
       desc: '推倒第一块骨牌，触发末端小球。',
       hint: '推倒第一块',
       build: buildDominoes, drawBg: drawDominoBg, drawFg: drawDominoFg,
@@ -3663,7 +4000,7 @@
       ]
     },
     {
-      id: 'wind', no: '07', name: '风力场', gravity: 1,
+      id: 'wind', no: '08', name: '风力场', gravity: 1,
       desc: '风力作用于轻物体，重物基本不动。',
       hint: '调风力与风向',
       build: buildWind, drawBg: drawWindBg, drawFg: drawWindFg,
@@ -3682,7 +4019,7 @@
       ]
     },
     {
-      id: 'explosion', no: '08', name: '爆炸', gravity: 1,
+      id: 'explosion', no: '09', name: '爆炸', gravity: 1,
       desc: '点击产生冲击波，按距离推动物体。',
       hint: '点击任意位置引爆',
       build: buildExplosion, drawBg: drawExplosionBg, drawFg: drawExplosionFg,
@@ -3697,7 +4034,7 @@
       ]
     },
     {
-      id: 'gears', no: '09', name: '齿轮传动', gravity: 1,
+      id: 'gears', no: '10', name: '齿轮传动', gravity: 1,
       desc: '三只啮合齿轮，齿数比 18:12:9。',
       hint: '拖动齿轮',
       build: buildGears, drawBg: drawGearsBg, drawFg: drawGearsFg,
@@ -3715,7 +4052,7 @@
       ]
     },
     {
-      id: 'ramp', no: '10', name: '斜坡滚球', gravity: 1,
+      id: 'ramp', no: '11', name: '斜坡滚球', gravity: 1,
       desc: '四种材质和尺寸的球从斜坡滚下。',
       hint: '释放小球',
       build: buildRamp, drawBg: drawRampBg, drawFg: drawRampFg,
@@ -3730,7 +4067,7 @@
       ]
     },
     {
-      id: 'zerog', no: '11', name: '失重模式', gravity: 0,
+      id: 'zerog', no: '12', name: '失重模式', gravity: 0,
       desc: '关闭重力，物体悬浮并靠惯性运动。',
       hint: '拖动轻推',
       build: buildZeroG, drawBg: drawZeroGBg, drawFg: drawZeroGFg,
@@ -3751,7 +4088,7 @@
       ]
     },
     {
-      id: 'slowmo', no: '12', name: '慢动作', gravity: 1, timeScale: 0.1,
+      id: 'slowmo', no: '13', name: '慢动作', gravity: 1, timeScale: 0.1,
       desc: '0.1× 时间倍率下观察玻璃碎裂。',
       hint: '0.1× 时间',
       build: buildSlowmo, drawBg: drawSlowmoBg, drawFg: drawSlowmoFg,
