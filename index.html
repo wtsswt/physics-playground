@@ -594,6 +594,17 @@
     html{scroll-behavior:auto}
     *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important}
   }
+#stage{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);object-fit:contain}
+#stepBtn[hidden]{display:none}
+.stage-tools{flex-wrap:wrap}
+@media(max-width:760px){
+  .hero{padding-block:22px}
+  .hero-stats{display:none}
+  .lab{padding-top:12px}
+  .tool-btn{min-height:44px}
+  .stage-tools:has(#stepBtn:not([hidden])) .speed{flex-basis:100%}
+  .stage-tools:has(#stepBtn:not([hidden])) .tool-btn{flex:1}
+}
 </style>
 </head>
 <body>
@@ -622,7 +633,7 @@
       </div>
       <div class="hero-stats">
         <div><strong>13</strong><span>个实验</span></div>
-        <div><strong>60</strong><span>FPS</span></div>
+        <div><strong>120</strong><span>物理步 / 秒</span></div>
         <div><strong>0</strong><span>外部资源</span></div>
       </div>
     </div>
@@ -668,15 +679,16 @@
             <button class="tool-btn" id="pauseBtn" type="button" aria-pressed="false" aria-label="暂停时间">
               <span class="tool-ico" id="pauseIcon">Ⅱ</span><span id="pauseLabel">暂停</span>
             </button>
-            <button class="tool-btn" id="resetBtn" type="button" aria-label="重置当前实验">
-              <span class="tool-ico">↺</span><span>重置</span>
+            <button class="tool-btn" id="stepBtn" type="button" hidden title="推进 1/120 秒">单步</button>
+            <button class="tool-btn" id="resetBtn" type="button" aria-label="从相同初态重播">
+              <span class="tool-ico">↺</span><span>重播</span>
             </button>
           </div>
         </div>
 
         <div class="canvas-wrap" id="canvasWrap">
           <canvas id="stage" aria-label="物理实验动画画布"></canvas>
-          <div class="hud hud-left"><span class="live-dot"></span><span id="liveText">运行</span><span class="hud-sep"></span><span id="hudExp">01 / 12</span></div>
+          <div class="hud hud-left"><span class="live-dot"></span><span id="liveText">运行</span><span class="hud-sep"></span><span id="hudExp">01 / 13</span></div>
           <div class="hud hud-right"><span id="hudGravity">g = 1.00</span><span class="hud-sep"></span><span id="hudScale">1.00×</span></div>
           <div class="stage-hint" id="stageHint"><span class="arrow">↳</span><span id="hintText">点空白处投放，拖拽后松手抛掷</span></div>
           <div class="paused-flag" id="pausedFlag" hidden>已暂停</div>
@@ -717,8 +729,14 @@
   const TAU = Math.PI * 2;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const lerp = (a, b, t) => a + (b - a) * t;
-  const rand = (a, b) => a + Math.random() * (b - a);
-  const pick = (arr) => arr[(Math.random() * arr.length) | 0];
+  // 场景初态使用独立随机序列，重播时不受上一轮粒子效果影响。
+  let initialSeed = 1, seed = 1;
+  function random(){
+    seed = (Math.imul(seed,1664525) + 1013904223) >>> 0;
+    return seed/4294967296;
+  }
+  const rand = (a, b) => a + random() * (b - a);
+  const pick = (arr) => arr[(random() * arr.length) | 0];
   const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
   const norm = (x, y) => {
     const l = Math.hypot(x, y) || 1;
@@ -803,7 +821,8 @@
   let lastImpact = 0;
   let particles = [];
   let rings = [];
-  let resetTimer = null;
+  const fixedMs = 1000/120;
+  let accumulator = 0;
   let lastFrame = 0;
   let fps = 60;
   let fpsAcc = 0;
@@ -819,6 +838,8 @@
     W = Math.max(300, rect.width);
     H = Math.max(320, rect.height);
     DPR = Math.min(2, window.devicePixelRatio || 1);
+    canvas.style.width="100%";
+    canvas.style.height="100%";
     canvas.width = Math.round(W * DPR);
     canvas.height = Math.round(H * DPR);
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
@@ -839,7 +860,6 @@
   }
 
   function cleanupScene() {
-    if (scene && scene.timeouts) scene.timeouts.forEach(clearTimeout);
     endDrag();
     if (engine) {
       Composite.clear(engine.world, false, true);
@@ -855,10 +875,13 @@
     if (canvas) canvas.style.cursor = 'crosshair';
   }
 
-  function resetScene() {
+  function resetScene(newScene=false) {
     if (!state.current) return;
     cleanupScene();
-    fitCanvas();
+    if(newScene || !W) fitCanvas();
+    seed = initialSeed;
+    accumulator = 0;
+    lastFrame = 0;
     const gravity = state.current.gravity === undefined ? 1 : state.current.gravity;
     engine = makeEngine(gravity);
     scene = {
@@ -868,17 +891,16 @@
       pad: clamp(W * 0.035, 14, 30),
       gravity: gravity,
       time: 0,
-      realTime: 0,
       phase: 0,
       shake: 0,
       flash: 0,
       impacts: 0,
-      timeouts: [],
+      tasks: [],
       objects: [],
       props: {}
     };
     state.current.build(scene);
-    setTimeScale(state.current.timeScale || 1, true);
+    setTimeScale(newScene ? state.current.timeScale || 1 : state.timeScale, true);
     setPaused(false);
     updateStageText();
     renderControls();
@@ -886,15 +908,25 @@
   }
 
   function schedule(S, fn, ms) {
-    const id = setTimeout(() => {
-      if (scene === S) fn();
-    }, ms);
-    S.timeouts.push(id);
-    return id;
+    S.tasks.push({due:S.time+ms,fn});
+  }
+
+  function advance() {
+    scene.time += fixedMs;
+    const due = scene.tasks.filter(job=>job.due<=scene.time+1e-7);
+    scene.tasks = scene.tasks.filter(job=>job.due>scene.time+1e-7);
+    for(const job of due) job.fn();
+    if(state.current.update) state.current.update(scene,fixedMs);
+    const substeps = state.current.id==='slingshot' ? 2 : 1;
+    for(let i=0;i<substeps;i++) Engine.update(engine,fixedMs/substeps);
+    updateEffects(fixedMs);
   }
 
   function setPaused(value) {
     state.paused = !!value;
+    lastFrame=0;
+    document.getElementById('stepBtn').hidden=!state.paused;
+    els.pauseBtn.setAttribute('aria-label',state.paused?'继续时间':'暂停时间');
     els.pauseBtn.setAttribute('aria-pressed', state.paused ? 'true' : 'false');
     els.pauseLabel.textContent = state.paused ? '继续' : '暂停';
     els.pauseIcon.textContent = state.paused ? '▶' : 'Ⅱ';
@@ -1614,7 +1646,7 @@
     if (!scene || !engine) return;
 
     ctx.save();
-    if (scene.shake > 0.4) {
+    if (!state.paused && scene.shake > 0.4) {
       ctx.translate(rand(-scene.shake, scene.shake), rand(-scene.shake, scene.shake));
     }
     if (state.current.drawBg) state.current.drawBg(scene);
@@ -1657,7 +1689,6 @@
     if (!lastFrame) lastFrame = now;
     let dt = now - lastFrame;
     lastFrame = now;
-    dt = clamp(dt, 0, 34);
 
     fpsAcc += dt;
     fpsFrames++;
@@ -1668,15 +1699,11 @@
     }
 
     if (scene && engine && !state.paused) {
-      const sdt = dt * state.timeScale;
-      scene.time += sdt;
-      scene.realTime += dt;
-      if (state.current.update) state.current.update(scene, sdt, dt);
-      const subSteps = sdt > 10 && state.current.id === 'slingshot' ? 3 : 1;
-      for (let i = 0; i < subSteps; i++) {
-        Engine.update(engine, Math.max(0.08, sdt / subSteps));
+      accumulator += clamp(dt,0,100)*state.timeScale;
+      while(accumulator+1e-7>=fixedMs){
+        advance();
+        accumulator -= fixedMs;
       }
-      updateEffects(sdt);
     }
 
     drawFrame();
@@ -1714,6 +1741,7 @@
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     e.preventDefault();
     const p = pointerPos(e);
+    if(p.x<0 || p.x>W || p.y<0 || p.y>H || !e.isPrimary) return;
     state.pointerId = e.pointerId;
     try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* noop */ }
     dragHistory = [{ x: p.x, y: p.y, t: performance.now() }];
@@ -2370,6 +2398,8 @@
     addBounds(S);
     S.anchor = { x: W * 0.5, y: H * 0.18 };
     S.maxLen = Math.min(S.ground - S.anchor.y - 54, H * 0.58);
+    // Matter 重力用 px/ms²，将米制摆长与画布的像素长度对应。
+    engine.gravity.scale = (S.maxLen/1.6)*9.81/1e6;
     S.lenM = 1.0;
     S.len = S.maxLen * (S.lenM / 1.6);
     S.r = clamp(W * 0.031, 13, 21);
@@ -2407,6 +2437,8 @@
     S.trail = [];
     S.lastCross = null;
     S.measured = 0;
+    S.angle = a;
+    S.side = a>=0 ? 1 : -1;
     S.bob.isSleeping = false;
   }
 
@@ -2420,18 +2452,20 @@
 
   function pendulumUpdate(S, dt) {
     const a = Math.atan2(S.bob.position.x - S.anchor.x, S.bob.position.y - S.anchor.y);
+    const previous = S.angle;
     S.angle = a;
     S.trail.push({ x: S.bob.position.x, y: S.bob.position.y, a: 1 });
     if (S.trail.length > 120) S.trail.shift();
     const side = a >= 0 ? 1 : -1;
-    if (side !== S.side) {
+    if (side!==S.side && Math.abs(a-previous)<Math.PI) {
+      const crossing = S.time - dt*Math.abs(a)/(Math.abs(previous)+Math.abs(a));
       if (S.lastCross !== null) {
-        const d = scene.time - S.lastCross;
+        const d = crossing - S.lastCross;
         if (d > 250 && d < 9000) S.measured = d * 2;
       }
-      S.lastCross = scene.time;
-      S.side = side;
+      S.lastCross = crossing;
     }
+    S.side = side;
   }
 
   function drawPendulumBg(S) {
@@ -2529,7 +2563,7 @@
     const theory = 2 * Math.PI * Math.sqrt(S.lenM / 9.81);
     return [
       { k: '摆长', v: fmt(S.lenM, 2) + ' m', hot: true },
-      { k: '理论周期', v: fmt(theory, 2) + ' s' },
+      { k: '小角度理论周期', v: fmt(theory, 2) + ' s' },
       { k: S.measured ? '实测周期' : '摆角', v: S.measured ? fmt(S.measured / 1000, 2) + ' s' : fmt(Math.abs((S.angle * 180) / Math.PI), 0) + '°' }
     ];
   }
@@ -2817,7 +2851,8 @@
     return [
       { k: 'θ1', v: deg(S.st[0]), hot: true },
       { k: 'θ2', v: deg(S.st[2]) },
-      { k: 'ω2', v: fmt(S.st[3], 2) + ' rad/s' }
+      { k: 'ω2', v: fmt(S.st[3], 2) + ' rad/s' },
+      { k: '总能量（相对单位）', v: fmt(doubleEnergy(S).E/1000,2) }
     ];
   }
 
@@ -3790,7 +3825,7 @@
     });
     schedule(S, () => {
       if (scene === S && !S.launched) launchVolley(S);
-    }, 900);
+    }, 90);
   }
 
   function addProjectile(S, y, speed) {
@@ -4217,24 +4252,34 @@
 
   function selectExperiment(id, initial) {
     const e = EXPERIMENTS.find((x) => x.id === id) || EXPERIMENTS[0];
+    if(state.current===e) return;
+    initialSeed = (Math.random()*4294967296)>>>0;
     state.current = e;
     document.querySelectorAll('.exp').forEach((b) => {
       b.setAttribute('aria-pressed', b.dataset.id === e.id ? 'true' : 'false');
     });
     els.liveText.textContent = '运行';
-    resetScene();
-    if (!initial) {
-      try { history.replaceState(null, '', '#' + e.id); } catch (err) { /* noop */ }
-    } else {
-      try { history.replaceState(null, '', '#' + e.id); } catch (err) { /* noop */ }
+    resetScene(true);
+    if(!initial) {
+      try { history.replaceState(null, '', '#' + e.id); } catch {}
     }
+  }
+
+  function linkedExperiment(){
+    try {
+      const id=decodeURIComponent(location.hash.slice(1));
+      return EXPERIMENTS.find(e=>e.id===id);
+    } catch { return undefined; }
   }
 
   function boot() {
     buildExpList();
-    const hash = decodeURIComponent((location.hash || '').replace(/^#/, ''));
-    const first = EXPERIMENTS.find((e) => e.id === hash) || EXPERIMENTS[0];
-    selectExperiment(first.id, true);
+    const first=linkedExperiment();
+    selectExperiment((first||EXPERIMENTS[0]).id,true);
+    if(first) requestAnimationFrame(()=>{
+      document.querySelector('.exp[aria-pressed="true"]').scrollIntoView({inline:'center',block:'nearest',behavior:'instant'});
+      document.getElementById('lab').scrollIntoView({behavior:'instant'});
+    });
     requestAnimationFrame(tick);
 
     document.querySelectorAll('.speed button').forEach((b) => {
@@ -4243,9 +4288,19 @@
     els.pauseBtn.addEventListener('click', () => setPaused(!state.paused));
     els.resetBtn.addEventListener('click', () => resetScene());
 
+    document.getElementById('stepBtn').onclick=()=>{
+      if(!state.paused) return;
+      advance();
+      updateReadouts(true);
+      drawFrame();
+    };
+    document.querySelectorAll('a[href="#lab"]').forEach(link=>link.onclick=e=>{
+      e.preventDefault();
+      document.getElementById("lab").scrollIntoView();
+    });
     window.addEventListener('hashchange', () => {
-      const id = decodeURIComponent((location.hash || '').replace(/^#/, ''));
-      if (id && state.current.id !== id) selectExperiment(id, true);
+      const exp=linkedExperiment();
+      if(exp) selectExperiment(exp.id,true);
     });
 
     window.addEventListener('keydown', (e) => {
@@ -4260,23 +4315,17 @@
       }
     });
 
-    let resizeTimer = null;
-    const onResize = () => {
-      if (!scene) return;
-      const rect = canvasWrap.getBoundingClientRect();
-      if (Math.abs(rect.width - W) < 5 && Math.abs(rect.height - H) < 5) return;
-      clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(() => {
-        if (scene) resetScene();
-      }, 170);
-    };
-    window.addEventListener('resize', onResize);
-    if (window.ResizeObserver) {
-      const ro = new ResizeObserver(onResize);
-      ro.observe(canvasWrap);
+    // 缩放显示层，物理坐标、拖动、参数和模拟时间保持不变。
+    function fitDisplay(){
+      const rect=canvasWrap.getBoundingClientRect();
+      const scale=Math.min(rect.width/W,rect.height/H);
+      canvas.style.width=W*scale+'px';
+      canvas.style.height=H*scale+'px';
     }
+    window.addEventListener('resize',fitDisplay);
+    if(window.ResizeObserver) new ResizeObserver(fitDisplay).observe(canvasWrap);
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) lastFrame = 0;
+      lastFrame = fpsAcc = fpsFrames = 0;
     });
   }
 
